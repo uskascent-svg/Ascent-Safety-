@@ -268,9 +268,13 @@ def _correlate_identity_activity(
             SecurityEvent.source_ip == event.source_ip,
             SecurityEvent.occurred_at >= window_start,
             SecurityEvent.occurred_at <= window_end,
-            SecurityEvent.description.contains("principal: " + principal),
         )
     ).all()
+    related = [
+        row
+        for row in related
+        if f"principal: {principal}" in (row.description or "").splitlines()
+    ]
     names = {
         line.removeprefix("api_event: ").strip()
         for row in related
