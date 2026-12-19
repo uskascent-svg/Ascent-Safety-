@@ -21,6 +21,10 @@ _TLS = {
     "TLSv11": "TLSv1.1",
     "TLSv12": "TLSv1.2",
     "TLSv13": "TLSv1.3",
+    "TLS 1.0": "TLSv1.0",
+    "TLS 1.1": "TLSv1.1",
+    "TLS 1.2": "TLSv1.2",
+    "TLS 1.3": "TLSv1.3",
 }
 
 
@@ -81,7 +85,8 @@ def _connection(record: dict[str, Any], source: str) -> dict[str, Any] | None:
         "bytes_out": max(0, int(sent)),
         "bytes_in": max(0, int(received)),
         "service": str(record.get("service") or record.get("app_proto") or "")[:32] or None,
-        "encrypted": proto == "tcp" and port in {443, 465, 636, 853, 993, 995},
+        # A port number does not prove encryption; TLS records are normalized separately.
+        "encrypted": None,
     }
 
 
