@@ -73,3 +73,50 @@ def test_unknown_cloudtrail_api_calls_do_not_become_alerts():
         "detail": {"eventName": "DescribeInstances", "eventTime": "2026-10-20T10:00:00Z"},
     })
     assert payload is None
+
+
+def test_zeek_tls_log_is_not_misclassified_as_a_connection():
+    observations, skipped = normalize_vendor_records("zeek", [{
+        "ts": 1790000001, "id.orig_h": "10.0.0.8", "id.resp_h": "1.1.1.1",
+        "id.resp_p": 443, "version": "TLSv13", "server_name": "example.org",
+    }])
+    assert skipped == 0
+    assert observations[0].type == "tls_connection"
+    assert observations[0].tls_version == "TLSv1.3"
+
+
+def test_aws_config_noncompliance_is_high_severity():
+    payload = normalize_event({
+        "id": "evt-config-1", "source": "aws.config",
+        "detail-type": "Config Rules Compliance Change",
+        "time": "2026-10-20T10:00:00Z", "region": "ap-south-1",
+        "detail": {
+            "configRuleName": "restricted-ssh",
+            "newEvaluationResult": {
+                "complianceType": "NON_COMPLIANT",
+                "evaluationResultIdentifier": {"resourceId": "sg-123"},
+            },
+        },
+    })
+    assert payload is not None
+    assert payload.source == "aws:config"
+    assert payload.severity.value == "high"
+    assert payload.threat_type.value == "vulnerability"
+
+
+def test_failed_cloudtrail_console_login_is_normalized():
+    payload = normalize_event({
+        "id": "evt-login-1", "source": "aws.signin",
+        "detail-type": "AWS API Call via CloudTrail",
+        "time": "2026-10-20T10:00:00Z",
+        "detail": {
+            "eventName": "ConsoleLogin",
+            "eventTime": "2026-10-20T10:00:00Z",
+            "responseElements": {"ConsoleLogin": "Failure"},
+            "sourceIPAddress": "198.51.100.9",
+            "userIdentity": {"arn": "arn:aws:iam::123456789012:user/test"},
+        },
+    })
+    assert payload is not None
+    assert payload.severity.value == "high"
+    assert "authentication failure" in payload.title.lower()
