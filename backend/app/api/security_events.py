@@ -1,9 +1,8 @@
 import asyncio
-import hmac
 import json
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -22,17 +21,11 @@ from app.schemas.threat_intel import LookupOut
 from app.security.deps import analyst_for_stream, analyst_or_admin
 from app.services.broker import RESYNC, broker
 from app.services.event_ingest import DuplicateEvent, publish, store_event
+from app.security.ingest import require_ingest_key
 from app.services.events import EventFilters, apply_filters, event_filters
 
 router = APIRouter(prefix="/api/security-events", tags=["security-events"])
 
-
-def require_ingest_key(x_ingest_key: str | None = Header(default=None)) -> None:
-    expected = get_settings().ingest_api_key
-    if not expected:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Event ingestion is not enabled")
-    if not x_ingest_key or not hmac.compare_digest(x_ingest_key, expected):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid ingest key")
 
 
 @router.post(
