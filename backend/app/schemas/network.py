@@ -99,6 +99,13 @@ class NetworkBatch(BaseModel):
     observations: list[NetworkObservation] = Field(min_length=1, max_length=1000)
 
 
+class NetworkLogBatch(BaseModel):
+    """JSON records exported by Zeek or Suricata; raw vendor payloads are not persisted."""
+    model_config = ConfigDict(extra="forbid")
+    source: Literal["zeek", "suricata"]
+    events: list[dict] = Field(min_length=1, max_length=1000)
+
+
 class SensorKind(str, Enum):
     ZEEK = "zeek"
     SURICATA = "suricata"
