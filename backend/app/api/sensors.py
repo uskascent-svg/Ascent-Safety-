@@ -131,5 +131,5 @@ def ingest_normalized_network_telemetry(
         )
     result = process_batch(db, sensor, observations, request)
     result.received = len(batch.events)
-    result.findings += skipped
+    result.skipped = skipped
     return result
