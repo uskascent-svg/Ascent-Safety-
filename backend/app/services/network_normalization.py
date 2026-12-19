@@ -91,10 +91,10 @@ def normalize_vendor_records(source: str, records: list[dict[str, Any]]) -> tupl
         try:
             candidate = None
             if source == "zeek":
-                if "id.orig_h" in record and "id.resp_h" in record:
-                    candidate = _connection(record, source)
-                elif "version" in record and "id.resp_h" in record:
+                if "version" in record and "id.resp_h" in record:
                     candidate = _tls(record, source)
+                elif "id.orig_h" in record and "id.resp_h" in record:
+                    candidate = _connection(record, source)
             elif source == "suricata":
                 if event_type == "flow":
                     candidate = _connection(record, source)
