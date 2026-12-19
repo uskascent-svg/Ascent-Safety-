@@ -12,6 +12,7 @@ def test_zeek_connection_is_normalized_to_canonical_observation():
     assert observations[0].type == "connection"
     assert str(observations[0].dst_ip) == "8.8.8.8"
     assert observations[0].state == "established"
+    assert observations[0].encrypted is None  # port 443 alone is not proof of TLS
 
 
 def test_suricata_flow_and_tls_records_are_normalized():
