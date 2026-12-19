@@ -50,7 +50,11 @@ class Rule:
                 raise ValueError("production rules require ATT&CK technique mapping")
             if not self.last_tested or not self.playbook:
                 raise ValueError("production rules require last_tested and a response playbook")
-            if not self.reviewed_by or self.reviewed_by == self.owner:
+            if (
+                not isinstance(self.reviewed_by, str)
+                or not self.reviewed_by.strip()
+                or self.reviewed_by == self.owner
+            ):
                 raise ValueError("production rules require a distinct human reviewer")
             if not isinstance(self.evaluation, dict):
                 raise ValueError("production rules require an evaluation report")
@@ -60,7 +64,11 @@ class Rule:
                     raise ValueError(f"evaluation requires a positive {key} count")
             for key in ("precision", "recall", "false_positive_rate"):
                 metric = self.evaluation.get(key)
-                if not isinstance(metric, (int, float)) or not 0 <= metric <= 1:
+                if (
+                    not isinstance(metric, (int, float))
+                    or isinstance(metric, bool)
+                    or not 0 <= metric <= 1
+                ):
                     raise ValueError(f"evaluation requires a valid {key}")
         if not self.conditions:
             raise ValueError("conditions must not be empty")
