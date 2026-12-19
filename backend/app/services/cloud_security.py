@@ -12,10 +12,12 @@ from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Any
 
+from sqlalchemy import select
+
 from fastapi import Request
 from sqlalchemy.orm import Session
 
-from app.models import EventStatus, Severity, ThreatType
+from app.models import EventStatus, SecurityEvent, Severity, ThreatType
 from app.schemas.security import SecurityEventCreate
 from app.services import event_ingest
 from app.services.event_ingest import DuplicateEvent
@@ -146,7 +148,7 @@ def normalize_event(envelope: dict[str, Any]) -> SecurityEventCreate | None:
             severity, title = Severity.HIGH, "AWS network exposure configuration changed"
             description = "A CloudTrail event changed a network access control or security group."
             threat_type = ThreatType.VULNERABILITY
-        elif event_name in LOGIN_EVENTS and str(detail.get("responseElements") or "").lower().find("failure") >= 0:
+        elif event_name in LOGIN_EVENTS and ("failure" in str(detail.get("responseElements") or "").lower() or bool(detail.get("errorMessage"))):
             severity, title = Severity.HIGH, "AWS console or role authentication failure"
             description = "CloudTrail recorded a failed authentication event."
             threat_type = ThreatType.SUSPICIOUS_LOGIN
@@ -177,6 +179,72 @@ def normalize_event(envelope: dict[str, Any]) -> SecurityEventCreate | None:
         occurred_at=_time(event_time),
     )
 
+def _correlate_identity_activity(
+    db: Session, event: SecurityEvent, request: Request | None
+) -> bool:
+    """Correlate a failed AWS login with a privilege change from the same actor/IP in 15m."""
+    if event.source != "aws:cloudtrail" or not event.source_ip or not event.description:
+        return False
+    principal_line = next(
+        (line for line in event.description.splitlines() if line.startswith("principal: ")), None
+    )
+    if not principal_line:
+        return False
+    principal = principal_line.removeprefix("principal: ").strip()
+    if not principal:
+        return False
+    from datetime import timedelta
+
+    window_start = event.occurred_at - timedelta(minutes=15)
+    window_end = event.occurred_at + timedelta(minutes=15)
+    related = db.scalars(
+        select(SecurityEvent).where(
+            SecurityEvent.source == "aws:cloudtrail",
+            SecurityEvent.source_ip == event.source_ip,
+            SecurityEvent.occurred_at >= window_start,
+            SecurityEvent.occurred_at <= window_end,
+            SecurityEvent.description.contains("principal: " + principal),
+        )
+    ).all()
+    names = {
+        line.removeprefix("api_event: ").strip()
+        for row in related
+        for line in (row.description or "").splitlines()
+        if line.startswith("api_event: ")
+    }
+    has_auth_failure = any("authentication failure" in row.title.lower() for row in related)
+    has_privilege_change = bool(names.intersection(PRIVILEGE_EVENTS))
+    has_audit_tamper = bool(names.intersection(AUDIT_TAMPER_EVENTS))
+    if not ((has_auth_failure and has_privilege_change) or (has_audit_tamper and has_privilege_change)):
+        return False
+    ids = sorted(str(row.id) for row in related)
+    digest = hashlib.sha256("|".join(ids).encode()).hexdigest()
+    payload = SecurityEventCreate(
+        source="aws:correlation",
+        external_id=digest,
+        threat_type=ThreatType.SUSPICIOUS_LOGIN,
+        severity=Severity.CRITICAL if has_audit_tamper else Severity.HIGH,
+        status=EventStatus.OPEN,
+        title="Correlated AWS identity and privilege activity",
+        description=(
+            "Multiple CloudTrail signals were observed for the same principal and source IP "
+            "within a 15-minute window. Review the related events before containment.\\n"
+            f"principal: {principal[:300]}\\nsource_ip: {event.source_ip}\\n"
+            f"related_event_ids: {', '.join(ids)}\\napi_events: {', '.join(sorted(names))}"
+        )[:4000],
+        source_ip=event.source_ip,
+        region=event.region,
+        occurred_at=max(row.occurred_at for row in related),
+    )
+    try:
+        correlated = event_ingest.store_event(db, payload, request, {"correlation": "aws_identity"})
+        db.commit()
+        event_ingest.publish(correlated)
+        return True
+    except DuplicateEvent:
+        db.rollback()
+        return False
+
 def process_cloud_batch(
     db: Session, events: list[dict[str, Any]], request: Request | None
 ) -> dict[str, int]:
@@ -197,6 +265,7 @@ def process_cloud_batch(
             db.commit()
             event_ingest.publish(event)
             created += 1
+            _correlate_identity_activity(db, event, request)
         except DuplicateEvent:
             db.rollback()
             duplicates += 1
