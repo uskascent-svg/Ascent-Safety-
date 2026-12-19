@@ -1,7 +1,8 @@
 """Validated AWS EventBridge envelope accepted by the cloud security ingestion route."""
+import json
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class CloudEventBatch(BaseModel):
