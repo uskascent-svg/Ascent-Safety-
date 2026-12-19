@@ -34,4 +34,4 @@ Do not use a universal numerical threshold for every rule: the owner must define
 - A production-rule change must include its evaluation report and reviewer approval in the pull request.
 - Draft/test/shadow/review/retired rules remain non-alerting.
 
-The existing evaluator already fails closed: only explicitly enabled `production` rules can fire. This branch preserves that boundary.
+The existing evaluator already fails closed: only explicitly enabled `production` rules can fire. This branch strengthens that boundary in code: an enabled production rule must carry ATT&CK mapping, a playbook, last-tested date, a distinct reviewer, positive and benign-negative sample counts, precision, recall, and false-positive rate.
