@@ -14,7 +14,21 @@ def test_windows_candidate_positive_and_benign_negative_regressions():
     for case in fixtures["cases"]:
         draft = catalog[case["rule_id"]]
         # Exercise candidate logic without changing the production catalog lifecycle.
-        test_rule = replace(draft, lifecycle="production", enabled=True)
+        test_rule = replace(
+            draft,
+            lifecycle="production",
+            enabled=True,
+            reviewed_by="synthetic-test-reviewer",
+            last_tested="2026-10-20",
+            playbook="Synthetic regression-only test playbook.",
+            evaluation={
+                "positive_samples": 1,
+                "benign_negative_samples": 1,
+                "precision": 1.0,
+                "recall": 1.0,
+                "false_positive_rate": 0.0,
+            },
+        )
         match = evaluate_rule(test_rule, case["event"])
         assert (match is not None) is case["expected_match"], case["rule_id"]
 
