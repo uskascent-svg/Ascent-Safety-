@@ -1,5 +1,3 @@
-from datetime import UTC, datetime
-
 from app.services.cloud_security import normalize_event
 from app.services.network_normalization import normalize_vendor_records
 
