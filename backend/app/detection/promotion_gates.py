@@ -53,6 +53,9 @@ def evaluate_promotion_candidate(
     # Build an isolated matcher-only rule. These synthetic values never leave this
     # function and do not satisfy the separate human-review production gate.
     candidate_data = dict(raw_rule)
+    candidate_data["mitre_techniques"] = (
+        techniques if isinstance(techniques, list) and techniques else ["T0000"]
+    )
     candidate_data.update({
         "owner": "promotion-gate-evaluator",
         "reviewed_by": "promotion-gate-test-harness",
