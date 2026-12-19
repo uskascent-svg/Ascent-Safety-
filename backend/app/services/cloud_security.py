@@ -1,0 +1,204 @@
+"""Normalize selected AWS security events into ASCENT's canonical event pipeline.
+
+Accepts EventBridge envelopes emitted by CloudTrail, GuardDuty, AWS Config and Security Hub.
+Only allow-listed event families become security events; unknown events are counted as skipped.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from datetime import UTC, datetime
+from ipaddress import ip_address
+from typing import Any
+
+from fastapi import Request
+from sqlalchemy.orm import Session
+
+from app.models import EventStatus, Severity, ThreatType
+from app.schemas.security import SecurityEventCreate
+from app.services import event_ingest
+from app.services.event_ingest import DuplicateEvent
+
+log = logging.getLogger("ascent.cloud_security")
+
+PRIVILEGE_EVENTS = {
+    "AttachUserPolicy", "AttachRolePolicy", "AttachGroupPolicy", "PutUserPolicy",
+    "PutRolePolicy", "PutGroupPolicy", "CreatePolicyVersion", "SetDefaultPolicyVersion",
+    "CreateAccessKey", "CreateLoginProfile", "UpdateAssumeRolePolicy",
+}
+AUDIT_TAMPER_EVENTS = {
+    "StopLogging", "DeleteTrail", "UpdateTrail", "PutEventSelectors",
+    "DeleteEventDataStore", "StopEventDataStoreIngestion",
+}
+NETWORK_EXPOSURE_EVENTS = {
+    "AuthorizeSecurityGroupIngress", "ModifyNetworkInterfaceAttribute",
+    "CreateNetworkAclEntry", "ReplaceNetworkAclEntry",
+}
+LOGIN_EVENTS = {"ConsoleLogin", "GetSessionToken", "AssumeRole"}
+
+def _time(value: Any) -> datetime:
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, UTC)
+    if isinstance(value, str):
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
+    raise ValueError("AWS event is missing a valid event time")
+
+def _safe_ip(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(ip_address(value))
+    except ValueError:
+        return None
+
+def _actor(detail: dict[str, Any]) -> str | None:
+    identity = detail.get("userIdentity") or detail.get("user") or {}
+    if not isinstance(identity, dict):
+        return None
+    return identity.get("arn") or identity.get("principalId") or identity.get("userName")
+
+def _severity(number: Any) -> Severity:
+    try:
+        score = float(number)
+    except (TypeError, ValueError):
+        score = 5.0
+    if score >= 9:
+        return Severity.CRITICAL
+    if score >= 7:
+        return Severity.HIGH
+    if score >= 4:
+        return Severity.MEDIUM
+    return Severity.LOW
+
+def normalize_event(envelope: dict[str, Any]) -> SecurityEventCreate | None:
+    """Convert one EventBridge envelope; return None for unsupported event families."""
+    detail = envelope.get("detail")
+    if not isinstance(detail, dict):
+        return None
+    source = str(envelope.get("source") or "")
+    detail_type = str(envelope.get("detail-type") or "")
+    event_name = str(detail.get("eventName") or "")
+    event_time = detail.get("eventTime") or detail.get("updatedAt") or envelope.get("time")
+    if not event_time:
+        return None
+
+    title = description = None
+    severity = Severity.MEDIUM
+    threat_type = ThreatType.OTHER
+    source_ip = _safe_ip(detail.get("sourceIPAddress"))
+    actor = _actor(detail)
+    resource = detail.get("resource") or detail.get("resources") or detail.get("resourceId")
+    context = []
+    if actor:
+        context.append(f"principal: {str(actor)[:300]}")
+    if resource:
+        context.append("resource: " + json.dumps(resource, default=str)[:700])
+    region = envelope.get("region") or detail.get("awsRegion")
+    account = envelope.get("account") or detail.get("recipientAccountId")
+
+    if source == "aws.guardduty" or detail_type == "GuardDuty Finding":
+        threat_type = ThreatType.OTHER
+        severity = _severity(detail.get("severity"))
+        title = str(detail.get("title") or detail.get("type") or "Amazon GuardDuty finding")[:200]
+        description = str(detail.get("description") or "GuardDuty reported a security finding.")[:1800]
+        context.extend([f"finding_type: {str(detail.get('type') or 'unknown')[:200]}",
+                        f"finding_id: {str(detail.get('id') or envelope.get('id') or '')[:200]}"])
+        source = "aws:guardduty"
+    elif source == "aws.securityhub" or "Security Hub Findings" in detail_type:
+        findings = detail.get("findings") or []
+        if not findings or not isinstance(findings[0], dict):
+            return None
+        finding = findings[0]
+        product = finding.get("ProductFields") or {}
+        threat_type = ThreatType.VULNERABILITY if finding.get("Types") else ThreatType.OTHER
+        severity = _severity((finding.get("Severity") or {}).get("Normalized", 40) / 10)
+        title = str(finding.get("Title") or "AWS Security Hub finding")[:200]
+        description = str(finding.get("Description") or "Security Hub reported a finding.")[:1800]
+        context.extend([f"finding_id: {str(finding.get('Id') or '')[:300]}",
+                        f"compliance_status: {str((finding.get('Compliance') or {}).get('Status') or 'unknown')[:80]}"])
+        source = "aws:securityhub"
+    elif source == "aws.config" or "Config Rules Compliance Change" in detail_type:
+        evaluation = detail.get("newEvaluationResult") or {}
+        compliance = str(evaluation.get("complianceType") or "").upper()
+        if compliance not in {"NON_COMPLIANT", "INSUFFICIENT_DATA"}:
+            return None
+        threat_type = ThreatType.VULNERABILITY
+        severity = Severity.HIGH if compliance == "NON_COMPLIANT" else Severity.LOW
+        title = "AWS Config resource is " + compliance.replace("_", " ").lower()
+        description = "AWS Config reported a resource compliance change."
+        context.extend([f"config_rule: {str(detail.get('configRuleName') or '')[:200]}",
+                        f"resource_id: {str(evaluation.get('evaluationResultIdentifier') or '')[:500]}"])
+        source = "aws:config"
+    elif source == "aws.cloudtrail" or detail_type == "AWS API Call via CloudTrail":
+        if event_name in AUDIT_TAMPER_EVENTS:
+            severity, title = Severity.CRITICAL, "CloudTrail audit logging configuration changed"
+            description = "An API call modified or stopped AWS audit logging. Verify the change immediately."
+            threat_type = ThreatType.OTHER
+        elif event_name in PRIVILEGE_EVENTS:
+            severity, title = Severity.HIGH, "AWS IAM privilege or credential change"
+            description = "A CloudTrail event changed IAM permissions, role trust, or access credentials."
+            threat_type = ThreatType.SUSPICIOUS_LOGIN
+        elif event_name in NETWORK_EXPOSURE_EVENTS:
+            severity, title = Severity.HIGH, "AWS network exposure configuration changed"
+            description = "A CloudTrail event changed a network access control or security group."
+            threat_type = ThreatType.VULNERABILITY
+        elif event_name in LOGIN_EVENTS and str(detail.get("responseElements") or "").lower().find("failure") >= 0:
+            severity, title = Severity.HIGH, "AWS console or role authentication failure"
+            description = "CloudTrail recorded a failed authentication event."
+            threat_type = ThreatType.SUSPICIOUS_LOGIN
+        else:
+            return None
+        context.append(f"api_event: {event_name}")
+        source = "aws:cloudtrail"
+    else:
+        return None
+
+    event_id = envelope.get("id") or detail.get("id") or hashlib.sha256(
+        json.dumps(envelope, sort_keys=True, default=str).encode()
+    ).hexdigest()
+    if account:
+        context.append(f"account: {str(account)[:32]}")
+    if region:
+        context.append(f"region: {str(region)[:32]}")
+    return SecurityEventCreate(
+        source=source,
+        external_id=hashlib.sha256(str(event_id).encode()).hexdigest(),
+        threat_type=threat_type,
+        severity=severity,
+        status=EventStatus.OPEN,
+        title=title,
+        description=(description + ("\n" + "\n".join(context) if context else ""))[:4000],
+        source_ip=source_ip,
+        region=str(region)[:64] if region else None,
+        occurred_at=_time(event_time),
+    )
+
+def process_cloud_batch(
+    db: Session, events: list[dict[str, Any]], request: Request | None
+) -> dict[str, int]:
+    normalized = skipped = created = duplicates = 0
+    for envelope in events:
+        try:
+            payload = normalize_event(envelope)
+        except (ValueError, TypeError, OverflowError):
+            log.warning("Skipping malformed AWS security event")
+            skipped += 1
+            continue
+        if payload is None:
+            skipped += 1
+            continue
+        normalized += 1
+        try:
+            event = event_ingest.store_event(db, payload, request, {"cloud_provider": "aws"})
+            db.commit()
+            event_ingest.publish(event)
+            created += 1
+        except DuplicateEvent:
+            db.rollback()
+            duplicates += 1
+    return {"received": len(events), "normalized": normalized, "skipped": skipped,
+            "created": created, "duplicates": duplicates}
