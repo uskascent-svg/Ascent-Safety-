@@ -18,18 +18,20 @@ def evaluate_promotion_candidate(
 ) -> dict[str, Any]:
     """Check provenance and positive/negative fixtures without mutating the input.
 
-    A candidate passes only if it has a source reference, an explicit test date,
-    ATT&CK technique references, at least one positive fixture that matches, and
-    at least one benign negative fixture that does not match. Human review remains
-    mandatory; a passing report is not an automatic promotion.
+    Synthetic metadata below is used only to exercise the matcher. It is not evidence
+    of analyst review, operational readiness, or approval to enable a production rule.
     """
     if not isinstance(raw_rule, dict):
         raise ValueError("rule candidate must be an object")
     if not isinstance(positive_fixtures, list) or not isinstance(negative_fixtures, list):
         raise ValueError("positive and negative fixtures must be lists")
+    if any(not isinstance(item, dict) for item in positive_fixtures):
+        raise ValueError("each positive fixture must be an event object")
+    if any(not isinstance(item, dict) for item in negative_fixtures):
+        raise ValueError("each negative fixture must be an event object")
 
-    checks: dict[str, bool] = {}
     provenance = raw_rule.get("provenance")
+    checks: dict[str, bool] = {}
     checks["provenance"] = isinstance(provenance, dict) and bool(
         str(provenance.get("source", "")).strip()
     ) and bool(str(provenance.get("reference", "")).strip())
@@ -48,31 +50,37 @@ def evaluate_promotion_candidate(
     checks["positive_fixtures_present"] = bool(positive_fixtures)
     checks["negative_fixtures_present"] = bool(negative_fixtures)
 
-    # Evaluate the rule as an isolated candidate, without changing the catalog.
+    # Build an isolated matcher-only rule. These synthetic values never leave this
+    # function and do not satisfy the separate human-review production gate.
     candidate_data = dict(raw_rule)
-    candidate_data["lifecycle"] = "production"
-    candidate_data["enabled"] = True
+    candidate_data.update({
+        "owner": "promotion-gate-evaluator",
+        "reviewed_by": "promotion-gate-test-harness",
+        "last_tested": tested if isinstance(tested, str) and tested else "2000-01-01",
+        "playbook": "Matcher-only synthetic playbook; not approved for operations.",
+        "evaluation": {
+            "positive_samples": 1,
+            "benign_negative_samples": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "false_positive_rate": 0.0,
+        },
+        "lifecycle": "production",
+        "enabled": True,
+    })
     candidate = Rule.from_dict(candidate_data)
 
-    positive_matches = 0
-    for fixture in positive_fixtures:
-        if not isinstance(fixture, dict):
-            raise ValueError("each positive fixture must be an event object")
-        if evaluate_rule(candidate, fixture) is not None:
-            positive_matches += 1
-
-    negative_matches = 0
-    for fixture in negative_fixtures:
-        if not isinstance(fixture, dict):
-            raise ValueError("each negative fixture must be an event object")
-        if evaluate_rule(candidate, fixture) is not None:
-            negative_matches += 1
+    positive_matches = sum(
+        evaluate_rule(candidate, fixture) is not None for fixture in positive_fixtures
+    )
+    negative_matches = sum(
+        evaluate_rule(candidate, fixture) is not None for fixture in negative_fixtures
+    )
 
     checks["positive_fixture_match"] = positive_matches > 0 and positive_matches == len(
         positive_fixtures
     )
     checks["negative_fixtures_rejected"] = negative_matches == 0
-
     failed = [name for name, passed in checks.items() if not passed]
     return {
         "candidate_rule_id": candidate.id,
