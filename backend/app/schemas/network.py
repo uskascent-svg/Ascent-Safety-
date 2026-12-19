@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import UTC, datetime
 from enum import Enum
@@ -104,6 +105,13 @@ class NetworkLogBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: Literal["zeek", "suricata"]
     events: list[dict] = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def _bounded_payload(self):
+        size = len(json.dumps(self.events, separators=(",", ":"), default=str).encode())
+        if size > 2_000_000:
+            raise ValueError("network log batch exceeds the 2 MB limit")
+        return self
 
 
 class SensorKind(str, Enum):
