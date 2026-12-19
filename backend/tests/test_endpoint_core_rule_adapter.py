@@ -15,7 +15,22 @@ def _catalog_rows():
 
 def _production_candidate(rule_id):
     raw = next(row for row in _catalog_rows() if row["id"] == rule_id)
-    raw = dict(raw, lifecycle="production", enabled=True)
+    raw = dict(
+        raw,
+        owner="test-fixture",
+        reviewed_by="independent-test-reviewer",
+        last_tested="2026-12-20",
+        playbook="Test-only playbook; not approved for operational use.",
+        evaluation={
+            "positive_samples": 1,
+            "benign_negative_samples": 1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "false_positive_rate": 0.0,
+        },
+        lifecycle="production",
+        enabled=True,
+    )
     return Rule.from_dict(raw)
 
 
