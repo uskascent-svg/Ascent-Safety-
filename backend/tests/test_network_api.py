@@ -164,7 +164,7 @@ def test_cleartext_credentials_become_an_event_inheriting_site_location_and_an_a
     client, sensor, analyst, session_factory  # noqa: F811
 ):
     r = send(client, sensor[1], CLEARTEXT)
-    assert r.json() == {"received": 1, "findings": 1, "events_created": 1, "duplicates_skipped": 0}
+    assert r.json() == {"received": 1, "findings": 1, "events_created": 1, "duplicates_skipped": 0, "skipped": 0}
     [ev] = events(client, analyst)
     assert ev["source"] == "sensor:hq-sensor" and ev["threat_type"] == "unsafe_network"
     assert (ev["severity"], ev["region"], ev["latitude"]) == ("high", "EMEA", 52.52)
