@@ -33,7 +33,7 @@
         "source": "endpoint",
         "persistence": {
           "mechanism": "scheduled_task",
-          "target": "C:\\\\Users\\\\analyst\\\\appdata\\\\local\\\\temp\\\\update.ps1"
+          "target": "C:\\\\Users\\\\analyst\\\\appdata\\\\local\\\\temp\\\\powershell-update.ps1"
         }
       },
       "expected_match": true
