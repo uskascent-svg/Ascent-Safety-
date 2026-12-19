@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Request
 
 from app.core.limiter import limiter
 from app.schemas.cloud_security import CloudEventBatch, CloudIngestResult
-from app.api.security_events import require_ingest_key
+from app.security.ingest import require_ingest_key
 from app.services.cloud_security import process_cloud_batch
 from app.database.session import get_db
 from sqlalchemy.orm import Session
