@@ -27,6 +27,8 @@ class Rule:
     mitre_techniques: tuple[str, ...] = ()
     fp_notes: str = "Validate against representative benign telemetry."
     owner: str = "ascent-detection"
+    reviewed_by: str | None = None
+    evaluation: dict[str, Any] | None = None
     last_tested: str | None = None
     playbook: str | None = None
     lifecycle: str = "draft"
@@ -43,6 +45,31 @@ class Rule:
             raise ValueError(f"unsupported lifecycle: {self.lifecycle}")
         if self.lifecycle != "production" and self.enabled:
             raise ValueError("only production rules may be enabled")
+        if self.lifecycle == "production" and self.enabled:
+            if not self.mitre_techniques:
+                raise ValueError("production rules require ATT&CK technique mapping")
+            if not self.last_tested or not self.playbook:
+                raise ValueError("production rules require last_tested and a response playbook")
+            if (
+                not isinstance(self.reviewed_by, str)
+                or not self.reviewed_by.strip()
+                or self.reviewed_by == self.owner
+            ):
+                raise ValueError("production rules require a distinct human reviewer")
+            if not isinstance(self.evaluation, dict):
+                raise ValueError("production rules require an evaluation report")
+            for key in ("positive_samples", "benign_negative_samples"):
+                count = self.evaluation.get(key)
+                if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+                    raise ValueError(f"evaluation requires a positive {key} count")
+            for key in ("precision", "recall", "false_positive_rate"):
+                metric = self.evaluation.get(key)
+                if (
+                    not isinstance(metric, (int, float))
+                    or isinstance(metric, bool)
+                    or not 0 <= metric <= 1
+                ):
+                    raise ValueError(f"evaluation requires a valid {key}")
         if not self.conditions:
             raise ValueError("conditions must not be empty")
         for condition in self.conditions:
@@ -84,7 +111,10 @@ class Rule:
             severity=str(raw["severity"]), confidence=float(raw["confidence"]),
             conditions=tuple(conditions), mitre_techniques=tuple(techniques),
             fp_notes=str(raw.get("fp_notes", "Validate against representative benign telemetry.")),
-            owner=str(raw.get("owner", "ascent-detection")), last_tested=raw.get("last_tested"),
+            owner=str(raw.get("owner", "ascent-detection")),
+            reviewed_by=raw.get("reviewed_by"),
+            evaluation=raw.get("evaluation"),
+            last_tested=raw.get("last_tested"),
             playbook=raw.get("playbook"), lifecycle=str(raw.get("lifecycle", "draft")),
             enabled=enabled,
         )

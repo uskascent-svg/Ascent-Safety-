@@ -108,6 +108,7 @@ class BatchResult(BaseModel):
     findings: int
     events_created: int
     duplicates_skipped: int
+    skipped: int = 0
 
 
 class EndpointOS(str, Enum):

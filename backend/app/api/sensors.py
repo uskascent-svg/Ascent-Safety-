@@ -9,11 +9,12 @@ from app.core.limiter import limiter
 from app.database.session import get_db
 from app.models import NetworkSensor, RoleName, User
 from app.schemas.endpoint import BatchResult
-from app.schemas.network import NetworkBatch, SensorCreate, SensorCreated, SensorOut
+from app.schemas.network import NetworkBatch, NetworkLogBatch, SensorCreate, SensorCreated, SensorOut
 from app.security.api_keys import hash_api_key, new_api_key
 from app.security.deps import analyst_or_admin, require_roles
 from app.services import audit
 from app.services.network_ingest import process_batch
+from app.services.network_normalization import normalize_vendor_records
 
 router = APIRouter(tags=["network"])
 admin_only = require_roles(RoleName.ADMINISTRATOR)
@@ -106,3 +107,29 @@ def ingest_network_telemetry(
 ):
     """Sensors report observed network behaviour. Only findings and TLS baselines are stored."""
     return process_batch(db, sensor, batch.observations, request)
+
+
+@router.post("/api/network-telemetry/normalized", response_model=BatchResult)
+@limiter.limit("120/minute")
+def ingest_normalized_network_telemetry(
+    request: Request,
+    batch: NetworkLogBatch,
+    db: Session = Depends(get_db),
+    sensor: NetworkSensor = Depends(authenticate_sensor),
+):
+    """Normalize supported Zeek/Suricata JSON records, then use the standard detector pipeline."""
+    if sensor.kind not in {batch.source, "other"}:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Registered sensor kind does not match the submitted log source",
+        )
+    observations, skipped = normalize_vendor_records(batch.source, batch.events)
+    if not observations:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "No supported, valid network records were found",
+        )
+    result = process_batch(db, sensor, observations, request)
+    result.received = len(batch.events)
+    result.skipped = skipped
+    return result

@@ -25,6 +25,17 @@ def production_rule(**overrides):
             {"field": "event.count", "op": "gte", "value": 5},
         ],
         "mitre_techniques": ["T1110"],
+        "owner": "ascent-detection",
+        "reviewed_by": "independent-reviewer",
+        "last_tested": "2026-10-20",
+        "playbook": "Investigate authentication burst and verify account owner.",
+        "evaluation": {
+            "positive_samples": 100,
+            "benign_negative_samples": 1000,
+            "precision": 0.98,
+            "recall": 0.95,
+            "false_positive_rate": 0.01,
+        },
         "lifecycle": "production",
         "enabled": True,
     }
@@ -118,6 +129,14 @@ def test_catalog_evaluates_ten_thousand_rules_with_source_filtering():
             "conditions": [
                 {"field": "event.action", "op": "eq", "value": "login_failed"}
             ],
+            "mitre_techniques": ["T1110"] if i == 0 else [],
+            "reviewed_by": "independent-reviewer" if i == 0 else None,
+            "last_tested": "2026-10-20" if i == 0 else None,
+            "playbook": "Investigate authentication burst." if i == 0 else None,
+            "evaluation": {
+                "positive_samples": 100, "benign_negative_samples": 1000,
+                "precision": 0.98, "recall": 0.95, "false_positive_rate": 0.01,
+            } if i == 0 else None,
             "lifecycle": "production" if i == 0 else "draft",
             "enabled": i == 0,
         }
@@ -175,3 +194,15 @@ def test_catalog_rules_field_must_be_a_list(tmp_path):
     )
     with pytest.raises(ValueError, match="rules must be a list"):
         load_catalog(catalog_path)
+
+
+def test_production_rule_requires_independent_review_and_evaluation():
+    with pytest.raises(ValueError, match="distinct human reviewer"):
+        production_rule(reviewed_by=None)
+    with pytest.raises(ValueError, match="evaluation report"):
+        production_rule(evaluation=None)
+    with pytest.raises(ValueError, match="valid false_positive_rate"):
+        production_rule(evaluation={
+            "positive_samples": 20, "benign_negative_samples": 100,
+            "precision": 0.9, "recall": 0.8, "false_positive_rate": 1.2,
+        })

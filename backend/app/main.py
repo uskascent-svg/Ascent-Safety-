@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api import (
     alerts,
     auth,
+    cloud_security,
     cyber_alerts,
     dashboard,
     endpoints,
@@ -114,6 +115,7 @@ app.include_router(threat_analysis.router)
 app.include_router(guidance.router)
 app.include_router(phishing_training.router)
 app.include_router(cyber_alerts.router)
+app.include_router(cloud_security.router)
 app.include_router(reports.router)
 app.include_router(notifications.router)
 app.include_router(threat_intel.router)
