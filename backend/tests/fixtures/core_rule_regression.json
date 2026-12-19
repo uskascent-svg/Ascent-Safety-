@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "notice": "Synthetic regression fixtures only; not a representative production evaluation dataset.",
+  "cases": [
+    {
+      "rule_id": "AS-CORE-0301",
+      "label": "positive",
+      "event": {
+        "source": "endpoint",
+        "process": {
+          "name": "powershell.exe",
+          "command_line": "powershell.exe -enc SQBFAFgA"
+        }
+      },
+      "expected_match": true
+    },
+    {
+      "rule_id": "AS-CORE-0301",
+      "label": "benign_negative",
+      "event": {
+        "source": "endpoint",
+        "process": {
+          "name": "powershell.exe",
+          "command_line": "powershell.exe -NoProfile -File C:\\\\Ops\\\\backup.ps1"
+        }
+      },
+      "expected_match": false
+    },
+    {
+      "rule_id": "AS-CORE-0302",
+      "label": "positive",
+      "event": {
+        "source": "endpoint",
+        "persistence": {
+          "mechanism": "scheduled_task",
+          "target": "C:\\\\Users\\\\analyst\\\\AppData\\\\Local\\\\Temp\\\\update.ps1"
+        }
+      },
+      "expected_match": true
+    },
+    {
+      "rule_id": "AS-CORE-0302",
+      "label": "benign_negative",
+      "event": {
+        "source": "endpoint",
+        "persistence": {
+          "mechanism": "scheduled_task",
+          "target": "C:\\\\Program Files\\\\Vendor\\\\Updater\\\\update.ps1"
+        }
+      },
+      "expected_match": false
+    },
+    {
+      "rule_id": "AS-CORE-0303",
+      "label": "positive",
+      "event": {
+        "source": "endpoint",
+        "process": {
+          "name": "rundll32.exe",
+          "command_line": "rundll32.exe C:\\\\Users\\\\Public\\\\image.png,EntryPoint"
+        }
+      },
+      "expected_match": true
+    },
+    {
+      "rule_id": "AS-CORE-0303",
+      "label": "benign_negative",
+      "event": {
+        "source": "endpoint",
+        "process": {
+          "name": "rundll32.exe",
+          "command_line": "rundll32.exe C:\\\\Windows\\\\System32\\\\shell32.dll,Control_RunDLL"
+        }
+      },
+      "expected_match": false
+    }
+  ]
+}
