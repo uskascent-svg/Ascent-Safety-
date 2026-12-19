@@ -12,9 +12,8 @@ from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Any
 
-from sqlalchemy import select
-
 from fastapi import Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import EventStatus, SecurityEvent, Severity, ThreatType
@@ -28,6 +27,9 @@ PRIVILEGE_EVENTS = {
     "AttachUserPolicy", "AttachRolePolicy", "AttachGroupPolicy", "PutUserPolicy",
     "PutRolePolicy", "PutGroupPolicy", "CreatePolicyVersion", "SetDefaultPolicyVersion",
     "CreateAccessKey", "CreateLoginProfile", "UpdateAssumeRolePolicy",
+    "CreateUser", "CreateRole", "AddUserToGroup", "RemoveUserFromGroup",
+    "PutRolePermissionsBoundary", "DeleteRolePermissionsBoundary", "UpdateLoginProfile",
+    "DeleteAccessKey", "CreateSAMLProvider", "UpdateSAMLProvider",
 }
 AUDIT_TAMPER_EVENTS = {
     "StopLogging", "DeleteTrail", "UpdateTrail", "PutEventSelectors",
@@ -115,7 +117,6 @@ def normalize_event(envelope: dict[str, Any]) -> SecurityEventCreate | None:
         if not findings or not isinstance(findings[0], dict):
             return None
         finding = findings[0]
-        product = finding.get("ProductFields") or {}
         threat_type = ThreatType.VULNERABILITY if finding.get("Types") else ThreatType.OTHER
         severity = _severity((finding.get("Severity") or {}).get("Normalized", 40) / 10)
         title = str(finding.get("Title") or "AWS Security Hub finding")[:200]
