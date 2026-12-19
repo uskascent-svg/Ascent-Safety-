@@ -13,8 +13,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api import (
     alerts,
     auth,
-    cyber_alerts,
     cloud_security,
+    cyber_alerts,
     dashboard,
     endpoints,
     guidance,
