@@ -265,7 +265,7 @@ The architecture can be extended with a durable job queue or additional services
 | Database | PostgreSQL |
 | Database migrations | Alembic |
 | Data access | Existing SQLAlchemy-based backend |
-| Machine learning | Optional TF-IDF and MLP-based threat-analysis model |
+| Machine learning | Optional, integrity-checked TF-IDF-based phishing model artifact; the estimator and availability depend on the reviewed artifact |
 | Model integrity | SHA-256 and HMAC verification |
 | Containerization | Docker and Docker Compose |
 | Deployment | Render |
@@ -955,6 +955,7 @@ These items are a development roadmap, not a claim that every capability has alr
 
 Consult the following repository documentation for implementation details:
 
+- [Documentation index](https://github.com/uskascent-svg/Ascent-Safety-/blob/main/docs/README.md)
 - [Implementation Decisions](https://github.com/uskascent-svg/Ascent-Safety-/blob/main/docs/implementation-decisions.md)
 - [Premium Globe Implementation Plan](https://github.com/uskascent-svg/Ascent-Safety-/blob/main/docs/implementation-plan-premium-globe.md)
 - [Endpoint Telemetry Guide](https://github.com/uskascent-svg/Ascent-Safety-/blob/main/docs/endpoint-telemetry.md)
